@@ -10,7 +10,7 @@
  .err{background:#ffebe9;border:1px solid #ff8182;border-radius:4px;padding:.4rem .6rem;margin-bottom:.6rem}
 </style></head><body>
 {% if site_label %}<div class="site" style="background:{{ site_color }}">{{ site_label }}</div>{% endif %}
-<form class="box" method="post" action="{{ url_for('login') }}">
+<form class="box" method="post" action="{{ url_for('auth.login') }}">
  <h1>cvehub 登入{% if site_label %}（{{ site_label }}）{% endif %}</h1>
  {% if err %}<div class="err">{{ err }}</div>{% endif %}
  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ next }}">

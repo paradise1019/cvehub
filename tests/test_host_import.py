@@ -118,6 +118,24 @@ class HostImportTest(unittest.TestCase):
             self.assertIn(s, r["message"])
         self.assertTrue(os.listdir(Config.HOSTS_ARCHIVE_DIR)[0].startswith("failed-"))
 
+    def test_archive_keeps_failed_files_separately(self):
+        """保存目錄：失敗的檔案（failed-）另外留最新 3 份，不會擠掉正常的主機清單"""
+        from unittest import mock
+        os.makedirs(Config.HOSTS_ARCHIVE_DIR, exist_ok=True)
+        for i, n in enumerate(["good1", "good2", "failed-a", "failed-b", "failed-c", "failed-d"]):
+            p = os.path.join(Config.HOSTS_ARCHIVE_DIR, n + ".csv")
+            open(p, "w").close()
+            os.utime(p, (1000 + i, 1000 + i))
+        self.drop("not a host list\n", "bad.csv")
+        with mock.patch.object(Config, "HOSTS_KEEP_FILES", 2):
+            host_import.check_inbox(self.env.con)
+        names = sorted(os.listdir(Config.HOSTS_ARCHIVE_DIR))
+        self.assertEqual([n for n in names if not n.startswith("failed-")], ["good1.csv", "good2.csv"])
+        failed = [n for n in names if n.startswith("failed-")]
+        self.assertEqual(len(failed), 3)
+        self.assertTrue(any(n.endswith("-bad.csv") for n in failed))      # 剛失敗的留著，最舊的 failed-a、failed-b 刪掉
+        self.assertNotIn("failed-a.csv", failed)
+
     def test_missing_columns(self):
         with self.assertRaises(host_import.ImportError_) as e:
             host_import.parse("hostname,package\nweb01,openssl\n")

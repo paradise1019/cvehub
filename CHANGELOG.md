@@ -2,6 +2,13 @@
 
 更新方式見 README「6. 更新、回復、備份」：解開新版 zip，`sudo bash <解開的目錄>/install.sh`。
 
+## 未發布
+程式碼整理（網址、設定、資料庫都不變）：
+- `cvetrack` 的版本比對換成和 cvehub 同一份：0.9.11 說 cvetrack 也修好了非 ASCII 數字（「²」「①」）造成的無窮迴圈，其實沒有，這次才真的修正
+- 主機清單的保存目錄：匯入失敗的檔案（`failed-`）改成和 OSV／VEX 一樣另外留最新 3 份，不再擠掉 `HOSTS_KEEP_FILES` 份數內正常的主機清單
+- `hash-password` 的最短長度跟著帳號密碼的規則（`auth.PASSWORD_MIN`）
+- 內部：網頁路由拆到 `cvehub/views/`（Flask Blueprint），背景工作移到 `jobs.py`，`/healthz` 的檢查移到 `health.py`；OSV／VEX／主機清單的放檔目錄處理共用一段；`sync_hosts` 拆成較小的函式；補上指令列帳號指令與排程檢查的測試
+
 ## 0.9.14
 程式碼審查找到的邏輯錯誤：
 - Landscape 主機的 Ubuntu 版本不在 `UBUNTU_RELEASES`（例如 18.04、還沒加進設定的新版本、或版本是空的）時，比對不出任何弱點，看起來像全部修好了，而且沒有任何提示。現在同步時記 log、每一頁上方列出這些主機、`/healthz` 回報 `hosts_release_not_compared`（主機清單匯入本來就會拒絕）。刻意不比對的主機用 `LANDSCAPE_QUERY` 排除

@@ -75,6 +75,72 @@ def _check_not_shrunk(con, comps):
                            "確實下架了這麼多台時，暫時調高這個設定再同步一次" % (gone, len(linked), pct))
 
 
+def _list_host_to_continue(hn, group, taken, same_key, same_name):
+    """還沒連到 Landscape 的電腦 hn：要接續的清單匯入主機（回傳那一列並記進 taken），沒有就回傳 None。
+    group：同步開始時比對鍵和 hn 相同的主機；same_key／same_name：這次 Landscape 有幾台電腦比對鍵／完整名稱和 hn 相同。
+    既有主機：先用 landscape_id 找；找不到時接續清單匯入建的同一台主機（hostnames.choose：依 HOST_MATCH_KEY；
+    這次 Landscape 有別台的比對鍵相同時只認名稱完全相同的。還沒有 landscape_id，啟用中或 CONTINUE_DAYS 天內出現過的：
+    之前的 Landscape 同步已把它停用、之後才加入 Landscape 的也接得上），弱點歷史才不會斷。不接續的情況：
+      有兩台以上啟用中、名稱都不完全相同的候選主機（分不出是哪一台）
+      清單主機已停用，而同步開始時已有啟用中、連到 Landscape 的同名主機（多半是重新註冊的電腦）
+      設了 LANDSCAPE_QUERY（只看得到部分電腦，無法確認名稱唯一）：log 警告
+    """
+    rows = [r for r in group if r["landscape_id"] is None and r["id"] not in taken]
+    cand, ambiguous = hostnames.choose(rows, hn, exact_only=same_key > 1)
+    if cand and not cand["active"] and any(r["active"] and r["landscape_id"] is not None
+                                           and hostnames.same_machine(hostnames.full(r), hn)
+                                           and hostnames.same_machine(hostnames.full(r), hostnames.full(cand)) for r in group):
+        cand = None
+    if same_name > 1:
+        if rows:
+            log.warning("Landscape 有 %d 台電腦都叫 %s，不接續清單匯入建立的同名主機", same_name, hn)
+    elif same_key > 1 and not cand and hostnames.candidates(rows, hn):
+        log.warning("Landscape 有 %d 台電腦都對應到 %s（HOST_MATCH_KEY=%s），只接續名稱完全相同的清單主機",
+                    same_key, hn, Config.HOST_MATCH_KEY)
+    elif ambiguous:
+        log.warning("有多台啟用中、還沒連到 Landscape 的主機都可能是 %s（HOST_MATCH_KEY=%s），不接續", hn, Config.HOST_MATCH_KEY)
+    elif cand and Config.LANDSCAPE_QUERY:
+        log.warning("設了 LANDSCAPE_QUERY，不依名稱接續清單匯入建立的 %s%s", hn,
+                    "（兩筆都會維持啟用，請手動停用不要的那筆）" if cand["active"] else "（舊的那筆已停用）")
+    elif cand:
+        taken.add(cand["id"])
+        return cand
+    elif hostnames.candidates(rows, hn):
+        log.warning("沒有接續停用的同名主機（%s）：分不出是哪一台，或已有連到 Landscape 的同一台；%s 另建一筆",
+                    "、".join(hostnames.full(r) for r in hostnames.candidates(rows, hn)), hn)
+    return None
+
+
+def _running_kernel(cur, linked, k, api_error, pk, kstatus_default):
+    """這次同步記下的執行中 kernel：(release, version, collected_at, kernel_status)。
+    cur：資料庫裡的這台主機（新主機為 None）；linked：已連到 Landscape；k：kernel API 的資料；pk：已安裝套件"""
+    krel = kver = kcol = None
+    kst = kstatus_default
+    # 上一次的 kernel 可以沿用：已連到 Landscape 的主機；接續清單匯入的主機時，清單裡的 kernel 要沒過期（KERNEL_API_MAX_AGE_HOURS）
+    prev_ok = bool(cur) and (linked or _fresh(cur["kernel_collected_at"]))
+    if api_error:
+        # 查詢失敗（逾時、403、500…）不代表主機換了 kernel：沿用上一次取得的資料，狀態標成 error。
+        # 不能退回「最新安裝的 kernel」推測，否則執行中舊 kernel 的 CVE 會被誤標成已解決。
+        if prev_ok:
+            krel, kver, kcol = cur["kernel_release"], cur["kernel_version"], cur["kernel_collected_at"]
+        kst = "error"
+    elif k:
+        kcol = k["collected_at"]
+        t = _parse_time(kcol) if kcol else None
+        if t and not _recent(t):
+            kst = "stale"
+        else:
+            krel, kver = infer_running(k["release"], k["version"], pk)
+            kst = "ok" if (kver and krel) else "missing"
+            if kst == "ok" and not t:
+                kcol = now()        # API 沒給（或給了無法解析的）收集時間：以這次取得的時間為準（判斷之後能沿用多久）
+    if kst in ("stale", "missing") and Config.KERNEL_API_URL and prev_ok:
+        kept = _kept_kernel(cur, k)
+        if kept:
+            krel, kver, kcol = kept
+    return krel, kver, kcol, kst
+
+
 def sync_hosts(con):
     ls = Landscape()
     comps = ls.computers()
@@ -117,69 +183,19 @@ def sync_hosts(con):
             k, amb = kern.get(hn, ip, same_key=kernel_keys[match_value(hn, ip)], same_name=exact[hostnames.norm(hn)])
             if amb:
                 log.warning("%s 的 kernel 資料分不出是哪一台（HOST_MATCH_KEY=%s）：%s；當成沒有這台的資料", hn, Config.HOST_MATCH_KEY, amb)
-        # 既有主機：先用 landscape_id 找；找不到時接續清單匯入建的同一台主機（hostnames.choose：依 HOST_MATCH_KEY；
-        # 這次 Landscape 有別台的比對鍵相同時只認名稱完全相同的。還沒有 landscape_id，啟用中或 CONTINUE_DAYS 天內出現過的：
-        # 之前的 Landscape 同步已把它停用、之後才加入 Landscape 的也接得上），弱點歷史才不會斷。不接續的情況：
-        #   有兩台以上啟用中、名稱都不完全相同的候選主機（分不出是哪一台）
-        #   清單主機已停用，而同步開始時已有啟用中、連到 Landscape 的同名主機（多半是重新註冊的電腦）
-        #   設了 LANDSCAPE_QUERY（只看得到部分電腦，無法確認名稱唯一）：log 警告
+        # 既有主機：先用 landscape_id 找；找不到時接續清單匯入建的同一台主機，弱點歷史才不會斷
         key = hostnames.key(hn)
         group = snap.get(key, [])
         cur = con.execute("SELECT * FROM host WHERE landscape_id=?", (c["id"],)).fetchone()
         linked = cur is not None
         if not linked:
-            rows = [r for r in group if r["landscape_id"] is None and r["id"] not in taken]
-            cand, ambiguous = hostnames.choose(rows, hn, exact_only=names[key] > 1)
-            if cand and not cand["active"] and any(r["active"] and r["landscape_id"] is not None
-                                                   and hostnames.same_machine(hostnames.full(r), hn)
-                                                   and hostnames.same_machine(hostnames.full(r), hostnames.full(cand)) for r in group):
-                cand = None
-            if exact[hostnames.norm(hn)] > 1:
-                if rows:
-                    log.warning("Landscape 有 %d 台電腦都叫 %s，不接續清單匯入建立的同名主機", exact[hostnames.norm(hn)], hn)
-            elif names[key] > 1 and not cand and hostnames.candidates(rows, hn):
-                log.warning("Landscape 有 %d 台電腦都對應到 %s（HOST_MATCH_KEY=%s），只接續名稱完全相同的清單主機",
-                            names[key], hn, Config.HOST_MATCH_KEY)
-            elif ambiguous:
-                log.warning("有多台啟用中、還沒連到 Landscape 的主機都可能是 %s（HOST_MATCH_KEY=%s），不接續", hn, Config.HOST_MATCH_KEY)
-            elif cand and Config.LANDSCAPE_QUERY:
-                log.warning("設了 LANDSCAPE_QUERY，不依名稱接續清單匯入建立的 %s%s", hn,
-                            "（兩筆都會維持啟用，請手動停用不要的那筆）" if cand["active"] else "（舊的那筆已停用）")
-            elif cand:
-                cur = cand
-                taken.add(cand["id"])
-            elif hostnames.candidates(rows, hn):
-                log.warning("沒有接續停用的同名主機（%s）：分不出是哪一台，或已有連到 Landscape 的同一台；%s 另建一筆",
-                            "、".join(hostnames.full(r) for r in hostnames.candidates(rows, hn)), hn)
+            cur = _list_host_to_continue(hn, group, taken, same_key=names[key], same_name=exact[hostnames.norm(hn)])
         if not pk and cur and (cur["package_count"] or 0) > 0:
             # 原本有套件、這次回報 0 個：多半是 Landscape 暫時沒資料（剛重新註冊、API 異常），不是真的全部移除。
             # 沿用上一次的套件清單，否則這台的弱點會全部變成「已解決」
             log.warning("Landscape 回報 %s 沒有任何已安裝套件（上次有 %d 個）：沿用上次的套件清單", hn, cur["package_count"])
             pk = {r["name"]: r["version"] for r in con.execute("SELECT name,version FROM host_package WHERE host_id=?", (cur["id"],))}
-        krel = kver = kcol = None
-        kst = kstatus_default
-        # 上一次的 kernel 可以沿用：已連到 Landscape 的主機；接續清單匯入的主機時，清單裡的 kernel 要沒過期（KERNEL_API_MAX_AGE_HOURS）
-        prev_ok = bool(cur) and (linked or _fresh(cur["kernel_collected_at"]))
-        if api_error:
-            # 查詢失敗（逾時、403、500…）不代表主機換了 kernel：沿用上一次取得的資料，狀態標成 error。
-            # 不能退回「最新安裝的 kernel」推測，否則執行中舊 kernel 的 CVE 會被誤標成已解決。
-            if prev_ok:
-                krel, kver, kcol = cur["kernel_release"], cur["kernel_version"], cur["kernel_collected_at"]
-            kst = "error"
-        elif k:
-            kcol = k["collected_at"]
-            t = _parse_time(kcol) if kcol else None
-            if t and not _recent(t):
-                kst = "stale"
-            else:
-                krel, kver = infer_running(k["release"], k["version"], pk)
-                kst = "ok" if (kver and krel) else "missing"
-                if kst == "ok" and not t:
-                    kcol = now()        # API 沒給（或給了無法解析的）收集時間：以這次取得的時間為準（判斷之後能沿用多久）
-        if kst in ("stale", "missing") and Config.KERNEL_API_URL and prev_ok:
-            kept = _kept_kernel(cur, k)
-            if kept:
-                krel, kver, kcol = kept
+        krel, kver, kcol, kst = _running_kernel(cur, linked, k, api_error, pk, kstatus_default)
         with con:
             # Landscape 是權威來源：ip 一律覆寫（keep_ip 不用）。顯示的名稱最後由 refresh_names 依全部啟用中的主機決定；
             # 這裡先保守地判斷（同步途中、或中途失敗時，畫面上也不會有兩台同名）

@@ -4,12 +4,11 @@ import glob
 import json
 import logging
 import os
-import shutil
 import tarfile
 
 from .config import Config
 from .kernel import ambiguous_variant_binary, kernel_variant
-from .util import CONTENT_ERRORS, archive_name, prune_archive, now as _now, sha256_file as _sha256
+from .util import now as _now, process_inbox, sha256_file as _sha256
 
 log = logging.getLogger(__name__)
 
@@ -184,23 +183,14 @@ def check_inbox(con):
     done = {s for s in shas.values() if con.execute("SELECT 1 FROM osv_import WHERE sha256=? AND status='ok'", (s,)).fetchone()}
     if not set(shas.values()) - done:    # 有沒匯入過的新檔就直接匯入新檔，不必先重匯舊檔
         reimport_if_outdated(con)
-    imported, bad = False, None
-    for f in files:
-        failed = False
-        if shas[f] not in done:
-            try:
-                import_file(con, f)
-            except CONTENT_ERRORS as e:     # 內容有問題：移出放檔目錄（failed-），繼續處理後面的檔案，不會一直擋住新檔
-                failed, bad = True, bad or e
-            else:
-                imported = True
-                done.add(shas[f])           # 同一份有好幾個副本時只匯入一次
-        os.makedirs(Config.OSV_ARCHIVE_DIR, exist_ok=True)
-        shutil.move(f, os.path.join(Config.OSV_ARCHIVE_DIR, archive_name(f, failed)))
-    prune_archive(Config.OSV_ARCHIVE_DIR, Config.OSV_KEEP_FILES)
-    if bad:
-        raise bad
-    return imported
+
+    def handle(f):
+        if shas[f] in done:
+            return False
+        import_file(con, f)
+        done.add(shas[f])                   # 同一份有好幾個副本時只匯入一次
+        return True
+    return process_inbox(files, Config.OSV_ARCHIVE_DIR, Config.OSV_KEEP_FILES, handle)
 
 
 def active_import(con):

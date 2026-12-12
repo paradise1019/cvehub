@@ -13,7 +13,7 @@
 <h3>受管主機</h3>
 <p class="muted">待更新＝已有修正版本、主機還沒更新；尚無修正＝主機有裝、官方還沒有修正；已修正＝曾經待更新、已更新；不受影響＝有裝但官方判定不受影響或已是修正版本。</p>
 {% if hosts %}<table><tr><th>主機</th><th>Ubuntu</th><th>套件</th><th>狀態</th><th>官方狀態</th><th>已安裝／執行中</th><th>修正版本</th><th>處理</th><th>首次發現</th><th>解決</th><th>例外</th></tr>
-{% for r in hosts %}<tr{% if r.state == 'ok' %} class="muted"{% endif %}><td><a href="{{ url_for('host', hid=r.host_id) }}">{{ r.hostname }}</a></td><td>{{ r.release }}</td><td>{{ r.package }}</td>
+{% for r in hosts %}<tr{% if r.state == 'ok' %} class="muted"{% endif %}><td><a href="{{ url_for('pages.host', hid=r.host_id) }}">{{ r.hostname }}</a></td><td>{{ r.release }}</td><td>{{ r.package }}</td>
 <td>{% if r.state in ('pending', 'nofix') %}<b>{{ r.state_label }}</b>{% else %}{{ r.state_label }}{% endif %}</td><td class="s-{{ r.official_code }}" title="{{ label_en[r.official_code] }}">{{ r.official }}</td>
 <td>{{ r.installed or '' }}</td><td>{{ r.fixed or '' }}</td><td>{{ r.action or '' }}</td><td class="muted">{{ r.first_seen or '' }}</td><td class="muted">{{ r.resolved_at or '' }}</td><td>{{ r.exception }}</td></tr>{% endfor %}
 </table>{% else %}<p>沒有主機裝了這個 CVE 相關的套件。</p>{% endif %}

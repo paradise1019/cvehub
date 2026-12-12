@@ -41,18 +41,18 @@
 </style></head><body>
 {% if site_label %}<div class="site" style="background:{{ site_color }}">{{ site_label }}</div>{% endif %}
 <header{% if site_label %} style="border-bottom:4px solid {{ site_color }}"{% endif %}><b>cvehub</b>
- <a href="{{ url_for('index') }}">總覽</a>
- <a href="{{ url_for('impact_page') }}">受影響主機</a>
- <a href="{{ url_for('cves_page') }}">歷年弱點</a>
- <a href="{{ url_for('findings') }}">明細</a>
- <a href="{{ url_for('exceptions') }}">例外</a>
- <a href="{{ url_for('period_report') }}">輸出報表</a>
- <a href="{{ url_for('data') }}">資料匯入</a>
+ <a href="{{ url_for('pages.index') }}">總覽</a>
+ <a href="{{ url_for('pages.impact_page') }}">受影響主機</a>
+ <a href="{{ url_for('pages.cves_page') }}">歷年弱點</a>
+ <a href="{{ url_for('pages.findings') }}">明細</a>
+ <a href="{{ url_for('pages.exceptions') }}">例外</a>
+ <a href="{{ url_for('pages.period_report') }}">輸出報表</a>
+ <a href="{{ url_for('data.data') }}">資料匯入</a>
  <span style="flex:1"></span>
- {% if is_admin %}<a href="{{ url_for('users') }}">帳號管理</a>
- <form class="inline" method="post" action="{{ url_for('sync_now') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button {% if job.running %}disabled{% endif %}>立即同步</button></form>{% endif %}
- <a href="{{ url_for('account') }}" title="我的帳號">{{ user }}（{{ role_label[role] }}）</a>
- <form class="inline" method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>登出</button></form>
+ {% if is_admin %}<a href="{{ url_for('auth.users') }}">帳號管理</a>
+ <form class="inline" method="post" action="{{ url_for('data.sync_now') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button {% if job.running %}disabled{% endif %}>立即同步</button></form>{% endif %}
+ <a href="{{ url_for('auth.account') }}" title="我的帳號">{{ user }}（{{ role_label[role] }}）</a>
+ <form class="inline" method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button>登出</button></form>
  <span class="muted" style="color:#ccc">v{{ version }}</span>
 </header>
 <main>

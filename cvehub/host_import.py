@@ -20,12 +20,11 @@ import ipaddress
 import logging
 import os
 import re
-import shutil
 
 from . import db, hostnames
 from .config import Config
 from .kernel import SIG_VERSION, infer_running
-from .util import norm_release, now as _now, parse_time as _parse_time, sha256_file as _sha256
+from .util import norm_release, now as _now, parse_time as _parse_time, process_inbox, sha256_file as _sha256
 from .vercmp import vercmp
 
 log = logging.getLogger(__name__)
@@ -305,19 +304,21 @@ def pending():
     return sorted(glob.glob(os.path.join(Config.HOSTS_INBOX_DIR, "*.csv")), key=os.path.getmtime)
 
 
+def _archive_name(path, failed=False):
+    """主機清單移到保存目錄時的檔名：前面加匯入時間（到秒）；失敗的再加 failed-"""
+    name = "%s-%s" % (datetime.datetime.now().strftime("%Y%m%d%H%M%S"), os.path.basename(path))
+    return ("failed-" + name) if failed else name
+
+
 def check_inbox(con):
     """匯入放檔目錄裡的 CSV（依修改時間先後），處理完移到保存目錄（失敗的檔名加 failed-）。回傳啟用中的主機數"""
-    for f in pending():
-        ok = True
+    def handle(f):
         try:
             import_file(con, f)
-        except Exception as e:      # 任何錯誤（包含記錄紀錄時的錯誤）：移出放檔目錄（檔名加 failed-），不卡住之後的同步
-            ok = False
+        except Exception as e:
             log.warning("主機清單 %s 匯入失敗：%s", os.path.basename(f), e)
-        os.makedirs(Config.HOSTS_ARCHIVE_DIR, exist_ok=True)
-        name = "%s-%s" % (datetime.datetime.now().strftime("%Y%m%d%H%M%S"), os.path.basename(f))
-        shutil.move(f, os.path.join(Config.HOSTS_ARCHIVE_DIR, name if ok else "failed-" + name))
-    keep = sorted(glob.glob(os.path.join(Config.HOSTS_ARCHIVE_DIR, "*.csv")), key=os.path.getmtime)
-    for old in keep[:-Config.HOSTS_KEEP_FILES] if Config.HOSTS_KEEP_FILES > 0 else []:
-        os.remove(old)
+            raise
+    # 任何錯誤（包含記錄紀錄時的錯誤）：移出放檔目錄（檔名加 failed-），不卡住之後的同步
+    process_inbox(pending(), Config.HOSTS_ARCHIVE_DIR, Config.HOSTS_KEEP_FILES, handle, errors=Exception,
+                  name=_archive_name, pattern="*.csv", reraise=False)
     return con.execute("SELECT COUNT(*) FROM host WHERE active=1").fetchone()[0]

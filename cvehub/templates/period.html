@@ -2,7 +2,7 @@
 {% block title %}輸出報表{% endblock %}
 {% block body %}
 <div class="card intro"><b>輸出報表</b>：依 <b>CVE 公開日期</b>（例如一季），列出 Ubuntu 官方對每個 CVE × 套件 × 版本的處理狀態，可下載 Excel。
- <b>跟受管主機無關</b>；要看哪些主機受影響，請到「<a href="{{ url_for('impact_page') }}">受影響主機</a>」或點 CVE 編號。</div>
+ <b>跟受管主機無關</b>；要看哪些主機受影響，請到「<a href="{{ url_for('pages.impact_page') }}">受影響主機</a>」或點 CVE 編號。</div>
 <form class="card" method="get">
  從 <input type="date" name="from" value="{{ f.from }}" required>
  到 <input type="date" name="to" value="{{ f.to }}" required>
@@ -10,7 +10,7 @@
  明細狀態 <select name="status">{% for k, v in status_filters %}<option value="{{ k }}" {% if f.status==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
  {% if sort_key %}<input type="hidden" name="sort" value="{{ sort_key }}"><input type="hidden" name="dir" value="{{ sort_dir }}">{% endif %}
  <button>查詢</button> <a href="{{ export_url }}">下載 Excel</a> <span class="muted">（一季的資料約需 10–20 秒產生，請稍候）</span>
- <div style="margin-top:.4rem">快速選擇：{% for name, a, b in quarters[:6] %}<a href="{{ url_for('period_report', **dict(f, **{'from': a, 'to': b})) }}">{{ name }}</a>{% if not loop.last %}・{% endif %}{% endfor %}</div>
+ <div style="margin-top:.4rem">快速選擇：{% for name, a, b in quarters[:6] %}<a href="{{ url_for('pages.period_report', **dict(f, **{'from': a, 'to': b})) }}">{{ name }}</a>{% if not loop.last %}・{% endif %}{% endfor %}</div>
 </form>
 <details class="card"><summary><b>狀態說明</b></summary>
 <table style="width:auto;margin-top:.5rem"><tr><th>狀態</th><th>說明</th><th>Ubuntu 官方名稱</th></tr>
@@ -58,7 +58,7 @@ kernel 只列 linux、各版本最新的 HWE 與主機上有裝的 HWE（雲端�
 {% for col, rel in releases %}{% for lv in summary.levels %}{% set s = summary.by_level[lv] %}
 <tr>{% if loop.first %}<td class="rel" rowspan="{{ summary.levels|length }}"><b>{{ rel }}</b></td>{% endif %}<td class="lv"><span class="tag p-{{ lv }}">{{ lv }}</span></td>
 <td class="cnt">{{ s.cves }}</td>
-{% for c in summary.statuses %}<td class="n">{% if s[col][c] %}<a href="{{ url_for('period_report', **dict(f, status=c)) }}">{{ s[col][c] }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}</tr>
+{% for c in summary.statuses %}<td class="n">{% if s[col][c] %}<a href="{{ url_for('pages.period_report', **dict(f, status=c)) }}">{{ s[col][c] }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}</tr>
 {% endfor %}{% endfor %}
 <tr><th colspan="2">合計 CVE</th><th class="cnt">{{ summary.total }}</th><td colspan="{{ summary.statuses|length }}" class="muted">其中 kernel {{ summary.total_kernel }}</td></tr></table>
 </details>
@@ -68,7 +68,7 @@ kernel 只列 linux、各版本最新的 HWE 與主機上有裝的 HWE（雲端�
 <th class="num">期末仍未修正</th><th class="num">日期不明</th><th>評鑑單文字</th></tr>
 {% for k in summary.kernel %}<tr><td class="nowrap">{{ k.release }}</td><td class="nowrap">{{ k.series }}</td><td class="num">{{ k.total }}</td><td class="num">{{ k.fixed_n }}</td>
 <td class="nowrap"><b>{{ k.upgrade_to or '—' }}</b>{% if k.top_pro %} <span class="muted">（需要 Ubuntu Pro）</span>{% endif %}</td>
-<td class="nowrap">{% if k.top_cve %}<a href="{{ url_for('cve', cve=k.top_cve) }}">{{ k.top_cve }}</a><br><span class="muted">{{ k.top_usn }}，{{ k.top_date }}{% if k.top_same > 1 %}；同版本共 {{ k.top_same }} 個{% endif %}</span>{% endif %}</td>
+<td class="nowrap">{% if k.top_cve %}<a href="{{ url_for('pages.cve', cve=k.top_cve) }}">{{ k.top_cve }}</a><br><span class="muted">{{ k.top_usn }}，{{ k.top_date }}{% if k.top_same > 1 %}；同版本共 {{ k.top_same }} 個{% endif %}</span>{% endif %}</td>
 <td class="num">{{ k.open_n }}{% if k.later_n %}<br><span class="muted">期末後修正 {{ k.later_n }}</span>{% endif %}</td><td class="num">{{ k.nodate_n }}</td>
 <td style="font-size:.85rem">{{ k.sentence }}</td></tr>{% endfor %}
 </table><p class="muted">完整的 kernel CVE 清單（期末狀態、修正版本、USN、發布日）在 Excel 的「Kernel 明細」頁。</p>
@@ -76,13 +76,13 @@ kernel 只列 linux、各版本最新的 HWE 與主機上有裝的 HWE（雲端�
 
 <h3>明細 <span class="muted">（共 {{ total_rows }} 列{% if f.status %}，篩選：{{ dict(status_filters)[f.status] }}{% endif %}）</span></h3>
 {% set pargs = dict(f, **sort_args) %}
-{{ pager('period_report', pargs, page, pages, total_rows, per_page) }}
-{% macro th(col, label) %}{% set nd = 'desc' if (sort_key == col and sort_dir == 'asc') else 'asc' %}<th class="nowrap"><a href="{{ url_for('period_report', **dict(f, sort=col, dir=nd)) }}" style="color:inherit;text-decoration:none">{{ label }}{% if sort_key == col %} {{ '▲' if sort_dir == 'asc' else '▼' }}{% else %} <span class="muted">⇅</span>{% endif %}</a></th>{% endmacro %}
+{{ pager('pages.period_report', pargs, page, pages, total_rows, per_page) }}
+{% macro th(col, label) %}{% set nd = 'desc' if (sort_key == col and sort_dir == 'asc') else 'asc' %}<th class="nowrap"><a href="{{ url_for('pages.period_report', **dict(f, sort=col, dir=nd)) }}" style="color:inherit;text-decoration:none">{{ label }}{% if sort_key == col %} {{ '▲' if sort_dir == 'asc' else '▼' }}{% else %} <span class="muted">⇅</span>{% endif %}</a></th>{% endmacro %}
 <table><tr>{{ th('cve_id','CVE') }}{{ th('priority','等級') }}{{ th('published','公開日期') }}{{ th('package','套件') }}{% for col, rel in releases %}{{ th(col, 'Ubuntu ' ~ rel) }}{% endfor %}{{ th('description','說明') }}</tr>
-{% for r in rows %}<tr><td class="nowrap"><a href="{{ url_for('cve', cve=r.cve_id) }}">{{ r.cve_id }}</a></td><td><span class="tag p-{{ r.priority }}">{{ r.priority }}</span></td>
+{% for r in rows %}<tr><td class="nowrap"><a href="{{ url_for('pages.cve', cve=r.cve_id) }}">{{ r.cve_id }}</a></td><td><span class="tag p-{{ r.priority }}">{{ r.priority }}</span></td>
 <td class="muted nowrap">{{ r.published }}</td><td class="nowrap">{{ r.package or '（無相關套件）' }}</td>
 {% for col, rel in releases %}<td class="relcol s-{{ r.codes[col] }}" title="{{ label_en[r.codes[col]] }}">{{ r[col] }}</td>{% endfor %}
 <td class="muted">{{ r.description[:120] }}{% if r.description|length > 120 %}…{% endif %}</td></tr>{% endfor %}
 </table>
-{{ pager('period_report', pargs, page, pages, total_rows, per_page) }}
+{{ pager('pages.period_report', pargs, page, pages, total_rows, per_page) }}
 {% endblock %}

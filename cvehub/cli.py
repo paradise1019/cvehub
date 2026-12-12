@@ -40,8 +40,8 @@ def main(argv=None):
     if cmd == "hash-password":
         p1 = getpass.getpass("新密碼：")
         p2 = getpass.getpass("再輸入一次：")
-        if p1 != p2 or len(p1) < 12:
-            print("兩次不一致，或少於 12 個字元", file=sys.stderr)
+        if p1 != p2 or len(p1) < auth.PASSWORD_MIN:
+            print("兩次不一致，或少於 %d 個字元" % auth.PASSWORD_MIN, file=sys.stderr)
             return 1
         print(generate_password_hash(p1))
         return 0
