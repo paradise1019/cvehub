@@ -13,15 +13,15 @@
  主機 <input name="host" value="{{ f.host }}" size="14"> CVE <input name="cve" value="{{ f.cve }}" size="16">
  <select name="state">{% for k, v in [("", "待更新＋尚無修正"), ("pending", "只看待更新"), ("nofix", "只看尚無修正")] %}<option value="{{ k }}" {% if f.state==k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
  <button>查詢</button> <a href="{{ export_url }}">匯出 CSV</a>
- <div style="margin-top:.4rem">公開日期快速選擇：<a href="{{ url_for('impact_page', **dict(f, **{'from': '', 'to': ''})) }}">不限</a>{% for name, a, b in quarters[:6] %}・<a href="{{ url_for('impact_page', **dict(f, **{'from': a, 'to': b})) }}">{{ name }}</a>{% endfor %}</div>
+ <div style="margin-top:.4rem">公開日期快速選擇：<a href="{{ url_for('pages.impact_page', **dict(f, **{'from': '', 'to': ''})) }}">不限</a>{% for name, a, b in quarters[:6] %}・<a href="{{ url_for('pages.impact_page', **dict(f, **{'from': a, 'to': b})) }}">{{ name }}</a>{% endfor %}</div>
 </form>
-{{ pager('impact_page', f, page, pages, total_rows, per_page) }}
+{{ pager('pages.impact_page', f, page, pages, total_rows, per_page) }}
 <table><tr><th>CVE</th><th>等級</th><th class="nowrap">公開日期</th><th>套件</th><th class="nowrap">受影響主機數</th><th>待更新（目前→修正 處理）</th><th>尚無修正</th><th>官方狀態</th></tr>
-{% for r in rows %}<tr><td class="nowrap"><a href="{{ url_for('cve', cve=r.cve) }}">{{ r.cve }}</a></td><td>{{ prio(r.priority) }}</td><td class="muted nowrap">{{ r.published }}</td>
+{% for r in rows %}<tr><td class="nowrap"><a href="{{ url_for('pages.cve', cve=r.cve) }}">{{ r.cve }}</a></td><td>{{ prio(r.priority) }}</td><td class="muted nowrap">{{ r.published }}</td>
 <td>{{ r.package }}</td><td class="num">{{ r.host_count }}</td>
-<td>{% if r.pending_n %}<b>{{ r.pending_n }} 台</b>：{{ r.pending_sample|join('；') }}{% if r.pending_n > sample %} <a href="{{ url_for('cve', cve=r.cve) }}">…等 {{ r.pending_n }} 台</a>{% endif %}{% endif %}</td>
-<td>{% if r.nofix_n %}<b>{{ r.nofix_n }} 台</b>：{{ r.nofix_sample|join('、') }}{% if r.nofix_n > sample %} <a href="{{ url_for('cve', cve=r.cve) }}">…等 {{ r.nofix_n }} 台</a>{% endif %}{% endif %}</td>
+<td>{% if r.pending_n %}<b>{{ r.pending_n }} 台</b>：{{ r.pending_sample|join('；') }}{% if r.pending_n > sample %} <a href="{{ url_for('pages.cve', cve=r.cve) }}">…等 {{ r.pending_n }} 台</a>{% endif %}{% endif %}</td>
+<td>{% if r.nofix_n %}<b>{{ r.nofix_n }} 台</b>：{{ r.nofix_sample|join('、') }}{% if r.nofix_n > sample %} <a href="{{ url_for('pages.cve', cve=r.cve) }}">…等 {{ r.nofix_n }} 台</a>{% endif %}{% endif %}</td>
 <td class="nowrap{% if r.needs_eval %} s-needs-evaluation{% endif %}">{{ r.official }}</td></tr>{% endfor %}
 </table>
-{{ pager('impact_page', f, page, pages, total_rows, per_page) }}
+{{ pager('pages.impact_page', f, page, pages, total_rows, per_page) }}
 {% endblock %}

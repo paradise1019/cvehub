@@ -11,6 +11,13 @@ def now():
     return datetime.datetime.now().isoformat(timespec="seconds")
 
 
+def age_days(imp):
+    """匯入紀錄（osv_import／vex_import）的檔案日期距今幾天；沒有紀錄或沒有日期時 0"""
+    if not imp or not imp["file_mtime"]:
+        return 0
+    return (datetime.datetime.now() - datetime.datetime.fromisoformat(imp["file_mtime"])).days
+
+
 def sha256_file(path):
     """檔案的 sha256（分段讀，大檔案也不會一次讀進記憶體）"""
     h = hashlib.sha256()

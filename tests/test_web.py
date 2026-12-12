@@ -371,15 +371,15 @@ class PeriodWebTest(unittest.TestCase):
         csv = self.c.get("/impact?min_priority=low&format=csv", headers=self.auth).get_data(as_text=True)
         self.assertIn("web07", csv)                         # CSV 列全部
         self.assertIn("web07", self.c.get("/cve/CVE-2026-0003", headers=self.auth).get_data(as_text=True))
-        from cvehub import web
-        saved, web.PER_PAGE = web.PER_PAGE, 2
+        from cvehub.views import common
+        saved, common.PER_PAGE = common.PER_PAGE, 2
         try:
             p2 = self.c.get("/period?from=2025-12-01&to=2026-01-31&min_priority=low&page=2", headers=self.auth).get_data(as_text=True)
             self.assertIn("第 2／", p2)
             self.assertEqual(len(re.findall(r'<td class="nowrap"><a href="[^"]*/cve/', p2)), 2)
             self.assertEqual(self.c.get("/period?from=2025-12-01&to=2026-01-31&page=x", headers=self.auth).status_code, 200)
         finally:
-            web.PER_PAGE = saved
+            common.PER_PAGE = saved
 
     def test_data_page_upload(self):
         self.assertEqual(self.c.get("/osv", headers=self.auth).status_code, 302)

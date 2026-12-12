@@ -309,10 +309,10 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(report.host_overview(c), self.old())
 
     def test_kernel_sort_key(self):
-        from cvehub import web
+        from cvehub.views import pages
         h = lambda v, st="ok": {"kernel_version": v, "kernel_status": st}
         rows = [h("6.8.0-100.100"), h("~custom"), h("#45-Ubuntu SMP x"), h("6.8.0-45.45"), h("6.8.0-9.9", "stale"), h(None), h("x:y"), h("1:5.0-1"), h("6.8.0-1.1\n")]
-        self.assertEqual([r["kernel_version"] for r in sorted(rows, key=web._kernel_key)],
+        self.assertEqual([r["kernel_version"] for r in sorted(rows, key=pages._kernel_key)],
                          ["6.8.0-45.45", "6.8.0-100.100", "1:5.0-1", "#45-Ubuntu SMP x", "6.8.0-1.1\n", "x:y", "~custom", "6.8.0-9.9", None])
 
     def test_cache_invalidated_when_data_changes(self):
