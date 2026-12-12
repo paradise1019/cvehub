@@ -58,6 +58,7 @@ class SafetyTest(unittest.TestCase):
             self.assertIn("***", str(cm.exception))
         finally:
             srv.shutdown()
+            srv.server_close()
             for k, v in saved.items():
                 setattr(Config, k, v)
 
@@ -75,6 +76,7 @@ class SourcesTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
         for k, v in cls.saved.items():
             setattr(Config, k, v)
 
