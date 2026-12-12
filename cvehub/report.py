@@ -108,7 +108,7 @@ def _clean_read(con):
 
 
 def host_overview_cached(con):
-    """host_overview，資料沒變時直接用上次的結果（回傳複本）。網頁裡的同步完成後 web.run_job 會先算好
+    """host_overview，資料沒變時直接用上次的結果（回傳複本）。網頁裡的同步完成後 jobs.run_job 會先算好
     （從命令列同步時由網頁第一次開總覽時重算）。版本號和數量在同一個讀取交易裡取得，只有版本號完全相同才沿用；
     連線裡有還沒送出的寫入時直接算、不寫進快取。快取放最後算好的那一份（較舊快照算的蓋掉較新的時，下一個請求重算一次）"""
     global _overview_cache

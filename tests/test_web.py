@@ -26,9 +26,9 @@ class WebTest(unittest.TestCase):
         self.env = TempEnv(WEB_AUTH_USER="admin", WEB_AUTH_PASSWORD_HASH=generate_password_hash("correct horse battery"),
                            OSV_STALE_WARN_DAYS=100000).__enter__()
         osv_import.import_file(self.env.con, make_osv_tar(os.path.join(self.env.dir.name, "o.tar.xz"), RECORDS))
-        from cvehub import web
-        self._run_job = web.run_job
-        web.run_job = lambda kind, path=None: True        # 不在背景真的同步
+        from cvehub import jobs, web
+        self._run_job = jobs.run_job
+        jobs.run_job = lambda kind, path=None: True       # 不在背景真的同步
         self.app = web.create_app(start_scheduler=False)
         self.c = self.app.test_client()
         self.auth = {}           # 已用 session 登入（舊測試沿用 headers=self.auth）
@@ -42,8 +42,8 @@ class WebTest(unittest.TestCase):
         return client.post(url, data=dict(data or {}, csrf=tok), headers=dict({"Origin": "http://localhost"}, **(headers or {})))
 
     def tearDown(self):
-        from cvehub import web
-        web.run_job = self._run_job
+        from cvehub import jobs
+        jobs.run_job = self._run_job
         self.env.__exit__()
 
     def test_inbox_dirs_created_at_startup(self):

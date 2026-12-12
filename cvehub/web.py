@@ -14,44 +14,11 @@ import urllib.parse
 from flask import Flask, Response, abort, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.exceptions import NotFound
 
-from . import __version__, auth, cves, db, download, impact, osv_import, period, report, sync, vex_import
-from .lock import Busy, job_lock
+from . import __version__, auth, cves, db, download, impact, jobs, osv_import, period, report, sync, vex_import
 from .vercmp import vercmp
 from .config import PRIO, Config, site_color
 
 log = logging.getLogger(__name__)
-_sync_lock = threading.Lock()
-_status = {"running": False, "message": ""}
-
-
-def run_job(kind, path=None):
-    """在背景執行同步或匯入（同時只會有一個在跑）"""
-    if not _sync_lock.acquire(blocking=False):
-        return False
-
-    def work():
-        _status.update(running=True, message="%s 執行中…" % kind)
-        con = None
-        try:
-            con = db.connect()          # 在 try 裡面：連不上資料庫時也要放開 _sync_lock，否則之後的同步都會被略過
-            with job_lock():
-                if kind == "import" and path:
-                    osv_import.import_file(con, path)
-                    _status["message"] = "OSV 匯入完成，開始重新比對…"
-                sync.run_sync(con)
-            _warm_overview()                          # 先把總覽的數量算好，第一個開總覽的人不用等
-            _status["message"] = "%s 完成（%s）" % (kind, sync.now())
-        except Busy as e:
-            _status["message"] = "%s 略過：%s" % (kind, e)
-        except Exception as e:
-            _status["message"] = "%s 失敗：%s" % (kind, e)
-        finally:
-            if con is not None:
-                con.close()
-            _status["running"] = False
-            _sync_lock.release()
-    threading.Thread(target=work, daemon=True).start()
-    return True
 
 
 def cookie_name():
@@ -289,7 +256,7 @@ def create_app(start_scheduler=True):
                 "osv_outdated": osv_import.outdated(g.con) if "con" in g else False,
                 "vex_stale": _age_days(vex) >= Config.OSV_STALE_WARN_DAYS,
                 "data_gap": abs(_age_days(imp) - _age_days(vex)) if imp and vex else 0,
-                "job": _status, "version": __version__, "PRIO": PRIO, "cfg": Config,
+                "job": jobs.status, "version": __version__, "PRIO": PRIO, "cfg": Config,
                 "user": g.get("user"), "role": g.get("role"), "is_admin": g.get("role") == "admin",
                 "role_label": auth.ROLE_LABEL, "csrf_token": _csrf,
                 "site_label": Config.SITE_LABEL, "site_color": site_color() if Config.SITE_LABEL else "",
@@ -595,7 +562,7 @@ def create_app(start_scheduler=True):
                 os.makedirs(Config.HOSTS_INBOX_DIR, exist_ok=True)
                 _save_complete(f, os.path.join(Config.HOSTS_INBOX_DIR, "hosts-upload-%s.csv" % datetime.datetime.now().strftime("%Y%m%d%H%M%S%f")))
                 auth.audit(g.con, g.user, _ip(), "upload-hosts", f.filename[:200])
-                run_job("sync")
+                jobs.run_job("sync")
                 return redirect(url_for("data"))
             if kind not in ("osv", "vex") or not f or not f.filename.endswith(".tar.xz"):
                 abort(400)
@@ -603,7 +570,7 @@ def create_app(start_scheduler=True):
             os.makedirs(inbox, exist_ok=True)
             _save_complete(f, os.path.join(inbox, "%s-all-upload-%s.tar.xz" % (kind, datetime.datetime.now().strftime("%Y%m%d%H%M%S"))))
             auth.audit(g.con, g.user, _ip(), "upload-" + kind, f.filename[:200])
-            run_job("sync")      # sync 會先檢查放檔目錄並匯入
+            jobs.run_job("sync")      # sync 會先檢查放檔目錄並匯入
             return redirect(url_for("data"))
         rows = g.con.execute("SELECT * FROM osv_import ORDER BY id DESC LIMIT 20").fetchall()
         vex_rows = g.con.execute("SELECT * FROM vex_import ORDER BY id DESC LIMIT 20").fetchall()
@@ -623,7 +590,7 @@ def create_app(start_scheduler=True):
 
     @app.route("/sync", methods=["POST"])
     def sync_now():
-        run_job("sync")
+        jobs.run_job("sync")
         auth.audit(g.con, g.user, _ip(), "sync")
         ref = urllib.parse.urlparse(request.referrer or "")   # 只回到本站的頁面
         return redirect(ref.path if ref.netloc == request.host and ref.path.startswith("/") else url_for("index"))
@@ -684,24 +651,11 @@ def create_app(start_scheduler=True):
         imp = osv_import.active_import(g.con)
         vex = vex_import.active_import(g.con)
         last = g.con.execute("SELECT * FROM sync_run ORDER BY id DESC LIMIT 1").fetchone()
-        return jsonify({"version": __version__, "osv": dict(imp) if imp else None, "vex": dict(vex) if vex else None, "last_sync": dict(last) if last else None, "job": _status})
+        return jsonify({"version": __version__, "osv": dict(imp) if imp else None, "vex": dict(vex) if vex else None, "last_sync": dict(last) if last else None, "job": jobs.status})
 
     if start_scheduler:
         from .scheduler import start
         start()
-        threading.Thread(target=_warm_overview, daemon=True).start()     # 啟動後第一個開總覽的人不用等
+        threading.Thread(target=jobs.warm_overview, daemon=True).start()     # 啟動後第一個開總覽的人不用等
     return app
 
-
-def _warm_overview():
-    """在背景先算好總覽的數量、歷年弱點的整體狀態（失敗沒關係，開總覽時會再算；狀態篩選會提示整理中）"""
-    con = None
-    try:
-        con = db.connect()
-        report.host_overview_cached(con)
-        cves.build_status(con, blocking=False)      # 別人正在算（同步）就不等
-    except Exception as e:
-        log.warning("總覽預先計算失敗（開總覽時會重算）：%s", e)
-    finally:
-        if con is not None:
-            con.close()
