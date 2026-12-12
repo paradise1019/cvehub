@@ -1,8 +1,11 @@
 """低層共用小工具（sync、匯入、auth 都用；不 import 其他 cvehub 模組，避免循環 import）"""
 import datetime
+import glob
 import hashlib
 import lzma
+import os
 import re
+import shutil
 import tarfile
 
 
@@ -50,11 +53,9 @@ CONTENT_ERRORS = (ValueError, tarfile.TarError, lzma.LZMAError, EOFError, KeyErr
 FAILED_KEEP = 3                     # 保存目錄裡 failed- 檔最多留幾份（另外算，不會擠掉正常的保存檔）
 
 
-def prune_archive(archive, keep):
+def prune_archive(archive, keep, pattern="*.tar.xz"):
     """保存目錄：正常的檔案留最新 keep 份（0＝不刪），failed- 的留最新 FAILED_KEEP 份"""
-    import glob
-    import os
-    files = sorted(glob.glob(os.path.join(archive, "*.tar.xz")), key=os.path.getmtime)
+    files = sorted(glob.glob(os.path.join(archive, pattern)), key=os.path.getmtime)
     good = [f for f in files if not os.path.basename(f).startswith("failed-")]
     bad = [f for f in files if os.path.basename(f).startswith("failed-")]
     for old in (good[:-keep] if keep > 0 else []) + bad[:-FAILED_KEEP]:
@@ -63,8 +64,27 @@ def prune_archive(archive, keep):
 
 def archive_name(path, failed=False):
     """放檔目錄的檔案移到保存目錄時的檔名：前面加日期（已有就不加）；內容有問題的再加 failed-"""
-    import os
     name = os.path.basename(path)
     if not (len(name) > 9 and name[:8].isdigit() and name[8] == "-"):
         name = "%s-%s" % (datetime.date.today().strftime("%Y%m%d"), name)
     return ("failed-" + name) if failed else name
+
+
+def process_inbox(files, archive_dir, keep, handle, errors=CONTENT_ERRORS, name=archive_name, pattern="*.tar.xz",
+                  reraise=True):
+    """依序處理放檔目錄的檔案，處理完移到保存目錄（handle 丟出 errors 的檔名加 failed-），再清理保存目錄。
+    handle(f) 回傳是否有新匯入。errors 以外的錯誤（資料庫忙、磁碟滿）直接往上丟，檔案留在放檔目錄下次再試；
+    errors 不會擋住後面的檔案，全部處理完才丟出第一個（reraise=False 時不丟）。回傳是否有新匯入"""
+    imported, bad = False, None
+    for f in files:
+        failed = False
+        try:
+            imported = bool(handle(f)) or imported
+        except errors as e:
+            failed, bad = True, bad or e
+        os.makedirs(archive_dir, exist_ok=True)
+        shutil.move(f, os.path.join(archive_dir, name(f, failed)))
+    prune_archive(archive_dir, keep, pattern)
+    if bad and reraise:
+        raise bad
+    return imported
