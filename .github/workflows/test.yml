@@ -1,6 +1,5 @@
 # 自動化測試：push 與 pull request 時執行
 # Python 版本和 Dockerfile 的基礎 image（python:3.12-slim）一致
-# cvetrack/ 是另一個 Django 子專案（有自己的 pyproject.toml 與測試），不在這裡執行
 name: test
 
 on:

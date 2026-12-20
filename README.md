@@ -349,5 +349,3 @@ cd /opt/cvehub && sudo docker compose run --rm --no-deps -T cvehub python -m uni
 - PPA、第三方套件沒有 OSV 資料，不會列出。
 - Ubuntu Pro／ESM 的判斷已實作，但沒有在真實 Pro 主機上驗證過。
 - OSV／VEX 匯入期間（各約 3–5 分鐘）資料庫只能讀：上傳檔案沒問題（匯入完會接著處理），但登入、新增例外、帳號管理可能要等一下或失敗，等匯入完成再操作。
-
-> 同一個 repo 的 `cvetrack/`：同樣的比對規則，做成可以裝進既有 Django 專案的 app，另外追蹤每次匯入的變化與變更單號。和 cvehub 各自獨立。
